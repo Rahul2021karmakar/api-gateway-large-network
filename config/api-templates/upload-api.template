@@ -1,0 +1,35 @@
+# File Upload API Template
+# Variables: {{SERVICE_NAME}}, {{UPLOAD_PATH}}, {{MAX_SIZE}}, {{TIMEOUT}}, {{AUTH_REQUIRED}}
+
+# Upload endpoint for {{SERVICE_NAME}}
+location /upload/{{UPLOAD_PATH}} {
+    limit_req zone=upload_limit burst=10 nodelay;
+    
+    # File upload settings
+    client_max_body_size {{MAX_SIZE}};
+    client_body_timeout {{TIMEOUT}}s;
+    proxy_connect_timeout {{TIMEOUT}}s;
+    proxy_send_timeout {{TIMEOUT}}s;
+    proxy_read_timeout {{TIMEOUT}}s;
+    
+{{#LARGE_FILES}}
+    proxy_request_buffering off;
+    proxy_buffering off;
+{{/LARGE_FILES}}
+
+{{#AUTH_REQUIRED}}
+    # Authentication required for this upload endpoint
+    proxy_set_header Authorization $http_authorization;
+{{/AUTH_REQUIRED}}
+
+    proxy_pass http://upload_service/{{UPLOAD_PATH}};
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Upload-Type "{{UPLOAD_PATH}}";
+    
+{{#MAX_SIZE_HEADER}}
+    proxy_set_header X-Upload-Content-Length $content_length;
+{{/MAX_SIZE_HEADER}}
+}

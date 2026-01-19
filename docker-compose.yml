@@ -1,0 +1,241 @@
+version: '3.8'
+
+services:
+  # NGINX API Gateway
+  nginx:
+    image: nginx:alpine
+    container_name: api-gateway-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./ssl:/etc/ssl:ro
+      - nginx_logs:/var/log/nginx
+    depends_on:
+      - apollo-gateway
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Apollo GraphQL Gateway
+  apollo-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: apollo-gateway
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - JWT_SECRET=${JWT_SECRET:-your-jwt-secret-change-this}
+      - AUTH_SERVICE_URL=http://auth-service:4001/graphql
+      - USER_SERVICE_URL=http://user-service:4002/graphql
+      - ORDER_SERVICE_URL=http://order-service:4003/graphql
+    volumes:
+      - ./uploads:/app/uploads
+    depends_on:
+      - auth-service
+      - user-service
+      - order-service
+    networks:
+      - api-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Example microservices (replace with your actual services)
+  auth-service:
+    image: your-registry/auth-service:latest
+    container_name: auth-service
+    ports:
+      - "4001:4001"
+    environment:
+      - NODE_ENV=production
+      - PORT=4001
+      - DATABASE_URL=${AUTH_DB_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  user-service:
+    image: your-registry/user-service:latest
+    container_name: user-service
+    ports:
+      - "4002:4002"
+    environment:
+      - NODE_ENV=production
+      - PORT=4002
+      - DATABASE_URL=${USER_DB_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  order-service:
+    image: your-registry/order-service:latest
+    container_name: order-service
+    ports:
+      - "4003:4003"
+    environment:
+      - NODE_ENV=production
+      - PORT=4003
+      - DATABASE_URL=${ORDER_DB_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # File Upload Service (REST API)
+  upload-service:
+    image: your-registry/upload-service:latest
+    container_name: upload-service
+    ports:
+      - "8080:8080"
+    environment:
+      - NODE_ENV=production
+      - PORT=8080
+      - UPLOAD_DIR=/app/uploads
+      - MAX_FILE_SIZE=500MB
+    volumes:
+      - ./uploads:/app/uploads
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # REST API Service
+  rest-api-service:
+    image: your-registry/rest-api-service:latest
+    container_name: rest-api-service
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=${API_DB_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # ---- NEW SERVICES ----
+  
+  # Payment Service
+  payment-service:
+    image: your-registry/payment-service:latest
+    container_name: payment-service
+    ports:
+      - "4004:4004"
+    environment:
+      - NODE_ENV=production
+      - PORT=4004
+      - DATABASE_URL=${PAYMENT_DB_URL}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - PAYPAL_CLIENT_ID=${PAYPAL_CLIENT_ID}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Notification Service
+  notification-service:
+    image: your-registry/notification-service:latest
+    container_name: notification-service
+    ports:
+      - "4005:4005"
+    environment:
+      - NODE_ENV=production
+      - PORT=4005
+      - DATABASE_URL=${NOTIFICATION_DB_URL}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Product Service
+  product-service:
+    image: your-registry/product-service:latest
+    container_name: product-service
+    ports:
+      - "4006:4006"
+    environment:
+      - NODE_ENV=production
+      - PORT=4006
+      - DATABASE_URL=${PRODUCT_DB_URL}
+      - ELASTICSEARCH_URL=${ELASTICSEARCH_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Payments REST API Service
+  payments-service:
+    image: your-registry/payments-rest-service:latest
+    container_name: payments-service
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - DATABASE_URL=${PAYMENT_DB_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Analytics Service
+  analytics-service:
+    image: your-registry/analytics-service:latest
+    container_name: analytics-service
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=production
+      - PORT=3002
+      - DATABASE_URL=${ANALYTICS_DB_URL}
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Legacy API Service
+  legacy-api:
+    image: your-registry/legacy-api:latest
+    container_name: legacy-api
+    ports:
+      - "8000:8000"
+    environment:
+      - NODE_ENV=production
+      - PORT=8000
+      - LEGACY_DB_URL=${LEGACY_DB_URL}
+    networks:
+      - api-network
+    restart: unless-stopped
+
+  # Redis for caching and rate limiting
+  redis:
+    image: redis:alpine
+    container_name: api-cache
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - api-network
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+
+volumes:
+  nginx_logs:
+  redis_data:
+  uploads:
+
+networks:
+  api-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

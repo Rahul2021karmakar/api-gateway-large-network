@@ -1,0 +1,107 @@
+{
+  "rest_apis": [
+    {
+      "service_name": "payments",
+      "service_host": "payments-service",
+      "service_port": 3001,
+      "api_path": "payments",
+      "rate_limit": 50,
+      "auth_type": "jwt",
+      "description": "Payment processing API"
+    },
+    {
+      "service_name": "analytics",
+      "service_host": "analytics-service", 
+      "service_port": 3002,
+      "api_path": "analytics",
+      "rate_limit": 200,
+      "auth_type": "jwt",
+      "methods": ["GET", "HEAD", "OPTIONS"],
+      "cache_duration": "5m",
+      "description": "Analytics and reporting API"
+    },
+    {
+      "service_name": "legacy",
+      "service_host": "legacy-api",
+      "service_port": 8000,
+      "api_path": "legacy",
+      "rate_limit": 30,
+      "auth_type": "api_key",
+      "description": "Legacy API with API key authentication"
+    },
+    {
+      "service_name": "public",
+      "service_host": "public-service",
+      "service_port": 3003,
+      "api_path": "public",
+      "rate_limit": 100,
+      "auth_type": "none",
+      "description": "Public API endpoints"
+    }
+  ],
+  // "upload_apis": [
+  //   {
+  //     "service_name": "profile",
+  //     "upload_path": "profile",
+  //     "max_size": "10M",
+  //     "timeout": 60,
+  //     "auth_required": true,
+  //     "description": "Profile picture uploads"
+  //   },
+  //   {
+  //     "service_name": "documents",
+  //     "upload_path": "documents",
+  //     "max_size": "100M", 
+  //     "timeout": 300,
+  //     "auth_required": true,
+  //     "large_files": true,
+  //     "description": "Document file uploads"
+  //   },
+  //   {
+  //     "service_name": "public_uploads",
+  //     "upload_path": "public",
+  //     "max_size": "5M",
+  //     "timeout": 30,
+  //     "auth_required": false,
+  //     "description": "Public file uploads"
+  //   },
+  //   {
+  //     "service_name": "bulk",
+  //     "upload_path": "bulk",
+  //     "max_size": "2G",
+  //     "timeout": 600,
+  //     "auth_required": true,
+  //     "large_files": true,
+  //     "admin_only": true,
+  //     "description": "Bulk file uploads"
+  //   }
+  // ],
+  "graphql_services": [
+    {
+      "name": "auth",
+      "url": "http://auth-service:4001/graphql"
+    },
+    {
+      "name": "user", 
+      "url": "http://user-service:4002/graphql"
+    },
+    {
+      "name": "order",
+      "url": "http://order-service:4003/graphql"
+    },
+    {
+      "name": "payment",
+      "url": "http://payment-service:4004/graphql"
+    }
+  ],
+  "public_graphql_operations": [
+    "login",
+    "register",
+    "forgotPassword", 
+    "resetPassword",
+    "refreshToken",
+    "getPublicProducts",
+    "searchProducts",
+    "getProductCategories"
+  ]
+}
