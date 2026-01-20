@@ -30,13 +30,19 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=4000
-      - JWT_SECRET=${JWT_SECRET:-your-jwt-secret-change-this}
+      - JWT_SECRET=${JWT_SECRET}
+      - REFRESH_SECRET=${REFRESH_SECRET}
+      - ACCESS_TOKEN_EXPIRY=${ACCESS_TOKEN_EXPIRY:-15m}
+      - REFRESH_TOKEN_EXPIRY=${REFRESH_TOKEN_EXPIRY:-7d}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - AUTH_SERVICE_URL=http://auth-service:4001/graphql
       - USER_SERVICE_URL=http://user-service:4002/graphql
       - ORDER_SERVICE_URL=http://order-service:4003/graphql
     volumes:
       - ./uploads:/app/uploads
     depends_on:
+      - redis
       - auth-service
       - user-service
       - order-service

@@ -1,11 +1,17 @@
 import jwt from 'jsonwebtoken';
+import { verifyAccessToken } from '../utils/token-manager.js';
+
+// Fail-fast secret validation
+if (!process.env.JWT_SECRET) {
+  throw new Error('CRITICAL: JWT_SECRET environment variable is required. Application cannot start without it.');
+}
 
 /**
  * Authentication middleware for different API types
  */
 export class AuthMiddleware {
   constructor(options = {}) {
-    this.jwtSecret = options.jwtSecret || process.env.JWT_SECRET || 'your-secret-key';
+    this.jwtSecret = process.env.JWT_SECRET; // No fallback - must be set
     this.publicPaths = options.publicPaths || [
       '/health',
       '/upload/public',
@@ -21,12 +27,12 @@ export class AuthMiddleware {
   }
 
   /**
-   * Express middleware for REST APIs
+   * Express middleware for REST APIs with blacklist checking
    */
   restAuth = (options = {}) => {
     const { required = true } = options;
     
-    return (req, res, next) => {
+    return async (req, res, next) => {
       // Check if this is a public path
       const isPublicPath = this.publicPaths.some(path => 
         req.path.startsWith(path)
@@ -52,15 +58,19 @@ export class AuthMiddleware {
 
       try {
         const token = auth.replace('Bearer ', '');
-        const user = jwt.verify(token, this.jwtSecret);
+        
+        // Verify token with blacklist check
+        const user = await verifyAccessToken(token);
+        
         req.user = user;
         req.token = token;
         next();
       } catch (error) {
         if (required) {
+          const message = error.message || 'Invalid or expired token';
           return res.status(401).json({ 
             error: 'Unauthorized', 
-            message: 'Invalid or expired token' 
+            message 
           });
         } else {
           req.user = null;
@@ -71,7 +81,7 @@ export class AuthMiddleware {
   };
 
   /**
-   * GraphQL context authentication
+   * GraphQL context authentication with blacklist checking
    */
   graphqlAuth = async ({ req }) => {
     const auth = req.headers.authorization;
@@ -107,7 +117,10 @@ export class AuthMiddleware {
 
     try {
       const token = auth.replace('Bearer ', '');
-      const user = jwt.verify(token, this.jwtSecret);
+      
+      // Verify token with blacklist check
+      const user = await verifyAccessToken(token);
+      
       return { 
         user: { ...user, token }, 
         isPublicOperation: false,
@@ -118,7 +131,7 @@ export class AuthMiddleware {
         user: null, 
         isPublicOperation: false,
         operationName,
-        error: 'Invalid or expired token'
+        error: error.message || 'Invalid or expired token'
       };
     }
   };
@@ -238,7 +251,7 @@ export class AuthMiddleware {
   }
 
   /**
-   * Validate file upload permissions
+   * Validate file upload permissions with token verification
    */
   uploadAuth = (options = {}) => {
     const { 
@@ -247,12 +260,29 @@ export class AuthMiddleware {
       requireAuth = true
     } = options;
 
-    return (req, res, next) => {
-      if (requireAuth && !req.user) {
-        return res.status(401).json({ 
-          error: 'Unauthorized', 
-          message: 'Authentication required for file upload' 
-        });
+    return async (req, res, next) => {
+      // Verify auth token first if required
+      if (requireAuth) {
+        const auth = req.headers.authorization;
+        
+        if (!auth) {
+          return res.status(401).json({ 
+            error: 'Unauthorized', 
+            message: 'Authentication required for file upload' 
+          });
+        }
+
+        try {
+          const token = auth.replace('Bearer ', '');
+          const user = await verifyAccessToken(token);
+          req.user = user;
+          req.token = token;
+        } catch (error) {
+          return res.status(401).json({ 
+            error: 'Unauthorized', 
+            message: error.message || 'Invalid or expired token'
+          });
+        }
       }
 
       // File size validation (if file is present)

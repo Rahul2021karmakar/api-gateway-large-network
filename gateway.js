@@ -6,6 +6,28 @@ import cors from "cors";
 import jwt from "jsonwebtoken";
 import multer from "multer";
 import { authMiddleware, requireAuth, optionalAuth, uploadAuth } from "./middleware/auth.js";
+import { initRedis } from "./utils/redis-client.js";
+import { 
+  verifyAccessToken, 
+  revokeAccessToken, 
+  refreshAccessToken,
+  revokeAllUserTokens 
+} from "./utils/token-manager.js";
+
+// Fail-fast secret validation
+if (!process.env.JWT_SECRET) {
+  throw new Error('CRITICAL: JWT_SECRET environment variable is required. Application cannot start without it.');
+}
+
+// Initialize Redis
+let redis;
+try {
+  redis = initRedis();
+  console.log('✅ Redis initialized successfully');
+} catch (error) {
+  console.error('❌ Failed to initialize Redis:', error);
+  process.exit(1);
+}
 
 // Custom data source for handling authentication
 class AuthDataSource extends RemoteGraphQLDataSource {
@@ -25,10 +47,7 @@ const gateway = new ApolloGateway({
     { name: "auth", url: "http://auth-service:4001/graphql" },
     { name: "user", url: "http://user-service:4002/graphql" },
     { name: "order", url: "http://order-service:4003/graphql" },
-    // Add new services here:
-    { name: "payment", url: "http://payment-service:4004/graphql" },
-    { name: "notification", url: "http://notification-service:4005/graphql" },
-    { name: "product", url: "http://product-service:4006/graphql" }
+    { name: "payment", url: "http://payment-service:4004/graphql" }
   ],
   buildService({ url }) {
     return new AuthDataSource({ url });
@@ -45,15 +64,13 @@ const server = new ApolloServer({
     // Check if this is a public operation (login, register, etc.)
     const publicOperations = [
       'login',
-      'register', 
+      'register',
       'forgotPassword',
       'resetPassword',
       'refreshToken',
-      // Add new public operations here:
       'getPublicProducts',
       'searchProducts',
-      'getProductCategories',
-      'checkPaymentStatus'
+      'getProductCategories'
     ];
     
     const isPublicOperation = publicOperations.some(op => 
@@ -69,7 +86,7 @@ const server = new ApolloServer({
       };
     }
     
-    // For protected operations, verify JWT
+    // For protected operations, verify JWT with blacklist check
     if (!auth) {
       return { 
         user: null, 
@@ -80,7 +97,10 @@ const server = new ApolloServer({
 
     try {
       const token = auth.replace("Bearer ", "");
-      const user = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
+      
+      // Verify token with blacklist check
+      const user = await verifyAccessToken(token);
+      
       return { 
         user: { ...user, token }, 
         isPublicOperation: false 
@@ -89,7 +109,7 @@ const server = new ApolloServer({
       return { 
         user: null, 
         isPublicOperation: false,
-        error: 'Invalid token'
+        error: error.message || 'Invalid token'
       };
     }
   },
@@ -126,6 +146,134 @@ async function startServer() {
   // Health check endpoint
   app.get('/health', (req, res) => {
     res.json({ status: 'healthy', timestamp: new Date().toISOString() });
+  });
+
+  // Logout endpoint - revoke access token
+  app.post('/auth/logout', async (req, res) => {
+    try {
+      const auth = req.headers.authorization;
+      
+      if (!auth) {
+        return res.status(400).json({ 
+          error: 'Bad Request',
+          message: 'No token provided' 
+        });
+      }
+
+      const token = auth.replace('Bearer ', '');
+      
+      // Revoke the access token
+      await revokeAccessToken(token);
+      
+      res.json({ 
+        message: 'Logged out successfully',
+        success: true 
+      });
+    } catch (error) {
+      console.error('Logout error:', error);
+      res.status(500).json({ 
+        error: 'Internal Server Error',
+        message: 'Failed to logout' 
+      });
+    }
+  });
+
+  // Logout from all devices - revoke all user tokens
+  app.post('/auth/logout-all', async (req, res) => {
+    try {
+      const auth = req.headers.authorization;
+      
+      if (!auth) {
+        return res.status(401).json({ 
+          error: 'Unauthorized',
+          message: 'Authentication required' 
+        });
+      }
+
+      const token = auth.replace('Bearer ', '');
+      
+      // Verify token to get user ID
+      const user = await verifyAccessToken(token);
+      
+      // Revoke current token
+      await revokeAccessToken(token);
+      
+      // Revoke all refresh tokens for this user
+      const count = await revokeAllUserTokens(user.userId);
+      
+      res.json({ 
+        message: 'Logged out from all devices successfully',
+        success: true,
+        devicesLoggedOut: count
+      });
+    } catch (error) {
+      console.error('Logout all error:', error);
+      res.status(500).json({ 
+        error: 'Internal Server Error',
+        message: 'Failed to logout from all devices' 
+      });
+    }
+  });
+
+  // Refresh token endpoint - get new access token
+  app.post('/auth/refresh', express.json(), async (req, res) => {
+    try {
+      const { refreshToken } = req.body;
+      
+      if (!refreshToken) {
+        return res.status(400).json({ 
+          error: 'Bad Request',
+          message: 'Refresh token required' 
+        });
+      }
+
+      // Get new access token
+      const result = await refreshAccessToken(refreshToken);
+      
+      res.json({ 
+        accessToken: result.accessToken,
+        expiresIn: result.expiresIn,
+        tokenType: 'Bearer'
+      });
+    } catch (error) {
+      console.error('Refresh token error:', error);
+      res.status(401).json({ 
+        error: 'Unauthorized',
+        message: error.message || 'Invalid or expired refresh token' 
+      });
+    }
+  });
+
+  // Token verification endpoint (for debugging/testing)
+  app.get('/auth/verify', async (req, res) => {
+    try {
+      const auth = req.headers.authorization;
+      
+      if (!auth) {
+        return res.status(401).json({ 
+          error: 'Unauthorized',
+          message: 'No token provided' 
+        });
+      }
+
+      const token = auth.replace('Bearer ', '');
+      const user = await verifyAccessToken(token);
+      
+      res.json({ 
+        valid: true,
+        user: {
+          userId: user.userId,
+          email: user.email,
+          roles: user.roles,
+          tokenId: user.tokenId
+        }
+      });
+    } catch (error) {
+      res.status(401).json({ 
+        valid: false,
+        error: error.message || 'Invalid token' 
+      });
+    }
   });
   
   app.listen(PORT, () => {
